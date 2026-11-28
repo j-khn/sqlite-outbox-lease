@@ -29,7 +29,7 @@ For atomic writes, pass the application's SQLite connection to `enqueue` inside 
 
 `extend` keeps the later of the current deadline and the requested deadline, so a shorter extension cannot release a message early.
 
-Explicit `now` values, lease durations, retry delays, and their resulting deadlines must be finite. Invalid values raise `ValueError` before changing a message.
+Explicit `now` values, lease durations, retry delays, and their resulting deadlines must be finite. Invalid values raise `ValueError` (and wrong types raise `TypeError`, such as a non-string `topic` or non-`bytes` payload) before changing a message.
 
 ## What it provides
 

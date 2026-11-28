@@ -143,6 +143,10 @@ class OutboxLeaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.outbox.enqueue("", b"payload", now=1)
         with self.assertRaises(TypeError):
+            self.outbox.enqueue(123, b"payload", now=1)
+        with self.assertRaises(TypeError):
+            self.outbox.enqueue(b"job", b"payload", now=1)
+        with self.assertRaises(TypeError):
             self.outbox.enqueue("job", "not-bytes", now=1)
         with self.assertRaises(TypeError):
             self.outbox.enqueue("job", bytearray(b"not-immutable"), now=1)
