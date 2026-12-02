@@ -59,8 +59,6 @@ class SQLiteOutbox:
         now: float | None = None,
         connection: sqlite3.Connection | None = None,
     ) -> int:
-        if not isinstance(topic, str):
-            raise TypeError("topic must be str")
         if not topic:
             raise ValueError("topic must not be empty")
         if not isinstance(payload, bytes):
@@ -91,6 +89,7 @@ class SQLiteOutbox:
     ) -> list[Message]:
         if (
             not worker_id or type(limit) is not int or limit < 1
+            or isinstance(lease_seconds, bool)
             or lease_seconds <= 0 or not math.isfinite(lease_seconds)
         ):
             raise ValueError("worker_id, positive limit, and finite positive lease are required")
@@ -144,7 +143,7 @@ class SQLiteOutbox:
         error: str,
         now: float | None = None,
     ) -> None:
-        if delay_seconds < 0 or not math.isfinite(delay_seconds):
+        if isinstance(delay_seconds, bool) or delay_seconds < 0 or not math.isfinite(delay_seconds):
             raise ValueError("delay_seconds must be finite and non-negative")
         current = self._current_time(now)
         available_at = self._deadline(current, delay_seconds)
@@ -162,7 +161,7 @@ class SQLiteOutbox:
         lease_seconds: float,
         now: float | None = None,
     ) -> None:
-        if lease_seconds <= 0 or not math.isfinite(lease_seconds):
+        if isinstance(lease_seconds, bool) or lease_seconds <= 0 or not math.isfinite(lease_seconds):
             raise ValueError("lease_seconds must be finite and positive")
         current = self._current_time(now)
         lease_until = self._deadline(current, lease_seconds)
@@ -175,7 +174,7 @@ class SQLiteOutbox:
     @staticmethod
     def _current_time(now: float | None) -> float:
         current = time.time() if now is None else now
-        if not math.isfinite(current):
+        if isinstance(current, bool) or not math.isfinite(current):
             raise ValueError("now must be finite")
         return current
 

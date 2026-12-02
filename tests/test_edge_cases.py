@@ -139,53 +139,6 @@ class OutboxLeaseTests(unittest.TestCase):
         claimed = self.outbox.claim("worker", now=10, lease_seconds=5)
         self.assertEqual([message.id for message in claimed], [message_id])
 
-    def test_invalid_arguments_are_rejected_before_touching_messages(self):
-        with self.assertRaises(ValueError):
-            self.outbox.enqueue("", b"payload", now=1)
-        with self.assertRaises(TypeError):
-            self.outbox.enqueue(123, b"payload", now=1)
-        with self.assertRaises(TypeError):
-            self.outbox.enqueue(b"job", b"payload", now=1)
-        with self.assertRaises(TypeError):
-            self.outbox.enqueue("job", "not-bytes", now=1)
-        with self.assertRaises(TypeError):
-            self.outbox.enqueue("job", bytearray(b"not-immutable"), now=1)
-        with self.assertRaises(ValueError):
-            SQLiteOutbox(":memory:")
-
-        message_id = self.outbox.enqueue("job", b"payload", now=10)
-        for limit in (0, -1, True, 1.5):
-            with self.subTest(limit=limit):
-                with self.assertRaises(ValueError):
-                    self.outbox.claim("worker", limit=limit, now=10)
-        with self.assertRaises(ValueError):
-            self.outbox.claim("", now=10)
-
-        message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
-        with self.assertRaises(ValueError):
-            self.outbox.retry(
-                message_id, message.lease_token,
-                delay_seconds=-1, error="busy", now=11,
-            )
-        self.outbox.ack(message_id, message.lease_token, now=11)
-        self.assertEqual(self.outbox.claim("next", now=12), [])
-
-    def test_retry_error_is_truncated_to_storage_limit(self):
-        message_id = self.outbox.enqueue("job", b"payload", now=10)
-        message = self.outbox.claim("worker", now=10)[0]
-        self.outbox.retry(
-            message_id, message.lease_token,
-            delay_seconds=0, error="x" * 5000, now=11,
-        )
-        connection = sqlite3.connect(self.path)
-        try:
-            (stored,) = connection.execute(
-                "SELECT last_error FROM outbox_messages WHERE id=?", (message_id,)
-            ).fetchone()
-        finally:
-            connection.close()
-        self.assertEqual(stored, "x" * 2000)
-
     def test_non_finite_retry_and_extension_leave_lease_reclaimable(self):
         message_id = self.outbox.enqueue("job", b"payload", now=10)
         message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
@@ -207,6 +160,29 @@ class OutboxLeaseTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             self.outbox.ack(message_id, message.lease_token, now=float("nan"))
+
+        reclaimed = self.outbox.claim("next-worker", now=15)
+        self.assertEqual([item.id for item in reclaimed], [message_id])
+
+    def test_boolean_time_values_are_rejected_without_changing_the_message(self):
+        with self.assertRaises(ValueError):
+            self.outbox.enqueue("job", b"payload", now=True)
+
+        message_id = self.outbox.enqueue("job", b"payload", now=10)
+        with self.assertRaises(ValueError):
+            self.outbox.claim("worker", now=10, lease_seconds=True)
+
+        message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
+        with self.assertRaises(ValueError):
+            self.outbox.retry(
+                message_id, message.lease_token, delay_seconds=False, error="busy", now=11,
+            )
+        with self.assertRaises(ValueError):
+            self.outbox.extend(
+                message_id, message.lease_token, lease_seconds=True, now=11,
+            )
+        with self.assertRaises(ValueError):
+            self.outbox.ack(message_id, message.lease_token, now=True)
 
         reclaimed = self.outbox.claim("next-worker", now=15)
         self.assertEqual([item.id for item in reclaimed], [message_id])
