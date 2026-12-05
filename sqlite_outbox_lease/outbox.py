@@ -59,6 +59,8 @@ class SQLiteOutbox:
         now: float | None = None,
         connection: sqlite3.Connection | None = None,
     ) -> int:
+        if not isinstance(topic, str):
+            raise TypeError("topic must be str")
         if not topic:
             raise ValueError("topic must not be empty")
         if not isinstance(payload, bytes):
