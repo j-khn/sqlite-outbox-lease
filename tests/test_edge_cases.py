@@ -256,6 +256,20 @@ class OutboxLeaseTests(unittest.TestCase):
         reclaimed = self.outbox.claim("next-worker", now=15)
         self.assertEqual([item.id for item in reclaimed], [message_id])
 
+    def test_claim_rejects_bad_worker_id_and_oversized_limit_without_claiming(self):
+        message_id = self.outbox.enqueue("job", b"payload", now=10)
+        for bad_worker in (123, b"worker", None):
+            with self.subTest(worker_id=bad_worker):
+                with self.assertRaises(TypeError):
+                    self.outbox.claim(bad_worker, now=10)
+        with self.subTest(limit=2**63):
+            with self.assertRaises(ValueError):
+                self.outbox.claim("worker", limit=2**63, now=10)
+
+        claimed = self.outbox.claim("worker", now=10, lease_seconds=5)
+        self.assertEqual([item.id for item in claimed], [message_id])
+        self.assertEqual(claimed[0].attempts, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

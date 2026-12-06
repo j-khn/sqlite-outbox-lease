@@ -8,6 +8,9 @@ import sqlite3
 import time
 
 
+_MAX_SQLITE_INTEGER = 2**63 - 1
+
+
 class LeaseLost(RuntimeError):
     pass
 
@@ -89,8 +92,10 @@ class SQLiteOutbox:
         lease_seconds: float = 30,
         now: float | None = None,
     ) -> list[Message]:
+        if not isinstance(worker_id, str):
+            raise TypeError("worker_id must be str")
         if (
-            not worker_id or type(limit) is not int or limit < 1
+            not worker_id or type(limit) is not int or not 1 <= limit <= _MAX_SQLITE_INTEGER
             or isinstance(lease_seconds, bool)
             or lease_seconds <= 0 or not math.isfinite(lease_seconds)
         ):
