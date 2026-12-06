@@ -145,6 +145,8 @@ class SQLiteOutbox:
         error: str,
         now: float | None = None,
     ) -> None:
+        if not isinstance(error, str):
+            raise TypeError("error must be str")
         if isinstance(delay_seconds, bool) or delay_seconds < 0 or not math.isfinite(delay_seconds):
             raise ValueError("delay_seconds must be finite and non-negative")
         current = self._current_time(now)

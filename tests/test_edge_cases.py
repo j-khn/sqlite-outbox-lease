@@ -170,6 +170,28 @@ class OutboxLeaseTests(unittest.TestCase):
         self.outbox.ack(message_id, message.lease_token, now=11)
         self.assertEqual(self.outbox.claim("next", now=12), [])
 
+    def test_retry_rejects_non_string_error_without_releasing_lease(self):
+        message_id = self.outbox.enqueue("job", b"payload", now=10)
+        message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
+        for bad_error in (b"bytes-error", None, 42):
+            with self.subTest(error=bad_error):
+                with self.assertRaises(TypeError):
+                    self.outbox.retry(
+                        message_id, message.lease_token,
+                        delay_seconds=0, error=bad_error, now=11,
+                    )
+        connection = sqlite3.connect(self.path)
+        try:
+            (stored_error,) = connection.execute(
+                "SELECT last_error FROM outbox_messages WHERE id=?", (message_id,)
+            ).fetchone()
+        finally:
+            connection.close()
+        self.assertIsNone(stored_error)
+        # The rejected calls must not have released the lease.
+        self.outbox.ack(message_id, message.lease_token, now=11)
+        self.assertEqual(self.outbox.claim("next", now=12), [])
+
     def test_retry_error_is_truncated_to_storage_limit(self):
         message_id = self.outbox.enqueue("job", b"payload", now=10)
         message = self.outbox.claim("worker", now=10)[0]
