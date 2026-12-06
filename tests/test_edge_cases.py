@@ -100,6 +100,29 @@ class OutboxLeaseTests(unittest.TestCase):
             connection.close()
         self.assertEqual(self.outbox.claim("worker", now=2), [])
 
+    def test_enqueue_commits_with_domain_write_in_same_transaction(self):
+        connection = sqlite3.connect(self.path)
+        try:
+            connection.execute("CREATE TABLE invoices (id INTEGER PRIMARY KEY, status TEXT)")
+            connection.execute("BEGIN")
+            connection.execute("INSERT INTO invoices(status) VALUES ('created')")
+            message_id = self.outbox.enqueue(
+                "invoice.created", b"payload", now=1, connection=connection
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        verify = sqlite3.connect(self.path)
+        try:
+            (invoice_count,) = verify.execute("SELECT COUNT(*) FROM invoices").fetchone()
+        finally:
+            verify.close()
+        self.assertEqual(invoice_count, 1)
+        claimed = self.outbox.claim("worker", now=2)
+        self.assertEqual([message.id for message in claimed], [message_id])
+        self.assertEqual(claimed[0].topic, "invoice.created")
+
     def test_relative_path_stays_anchored_after_chdir(self):
         original_cwd = Path.cwd()
         with tempfile.TemporaryDirectory() as directory:
