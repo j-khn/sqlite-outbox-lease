@@ -11,6 +11,13 @@ import time
 _MAX_SQLITE_INTEGER = 2**63 - 1
 
 
+def _is_finite(value: float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 class LeaseLost(RuntimeError):
     pass
 
@@ -97,7 +104,7 @@ class SQLiteOutbox:
         if (
             not worker_id or type(limit) is not int or not 1 <= limit <= _MAX_SQLITE_INTEGER
             or isinstance(lease_seconds, bool)
-            or lease_seconds <= 0 or not math.isfinite(lease_seconds)
+            or lease_seconds <= 0 or not _is_finite(lease_seconds)
         ):
             raise ValueError("worker_id, positive limit, and finite positive lease are required")
         current = self._current_time(now)
@@ -152,7 +159,7 @@ class SQLiteOutbox:
     ) -> None:
         if not isinstance(error, str):
             raise TypeError("error must be str")
-        if isinstance(delay_seconds, bool) or delay_seconds < 0 or not math.isfinite(delay_seconds):
+        if isinstance(delay_seconds, bool) or delay_seconds < 0 or not _is_finite(delay_seconds):
             raise ValueError("delay_seconds must be finite and non-negative")
         current = self._current_time(now)
         available_at = self._deadline(current, delay_seconds)
@@ -170,7 +177,7 @@ class SQLiteOutbox:
         lease_seconds: float,
         now: float | None = None,
     ) -> None:
-        if isinstance(lease_seconds, bool) or lease_seconds <= 0 or not math.isfinite(lease_seconds):
+        if isinstance(lease_seconds, bool) or lease_seconds <= 0 or not _is_finite(lease_seconds):
             raise ValueError("lease_seconds must be finite and positive")
         current = self._current_time(now)
         lease_until = self._deadline(current, lease_seconds)
@@ -183,14 +190,17 @@ class SQLiteOutbox:
     @staticmethod
     def _current_time(now: float | None) -> float:
         current = time.time() if now is None else now
-        if isinstance(current, bool) or not math.isfinite(current):
+        if isinstance(current, bool) or not _is_finite(current):
             raise ValueError("now must be finite")
         return current
 
     @staticmethod
     def _deadline(current: float, duration: float) -> float:
-        deadline = current + duration
-        if not math.isfinite(deadline):
+        try:
+            deadline = current + duration
+        except OverflowError as error:
+            raise ValueError("scheduled time must be finite") from error
+        if not _is_finite(deadline):
             raise ValueError("scheduled time must be finite")
         return deadline
 

@@ -162,6 +162,35 @@ class OutboxLeaseTests(unittest.TestCase):
         claimed = self.outbox.claim("worker", now=10, lease_seconds=5)
         self.assertEqual([message.id for message in claimed], [message_id])
 
+    def test_unrepresentably_large_times_raise_value_error_without_changing_lease(self):
+        too_large = 10**1000
+        with self.assertRaises(ValueError):
+            self.outbox.enqueue("job", b"payload", now=too_large)
+
+        message_id = self.outbox.enqueue("job", b"payload", now=10)
+        with self.assertRaises(ValueError):
+            self.outbox.claim("worker", now=10, lease_seconds=too_large)
+        message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
+
+        with self.assertRaises(ValueError):
+            self.outbox.retry(
+                message_id, message.lease_token,
+                delay_seconds=too_large, error="busy", now=11,
+            )
+        with self.assertRaises(ValueError):
+            self.outbox.extend(
+                message_id, message.lease_token,
+                lease_seconds=too_large, now=11,
+            )
+        with self.assertRaises(ValueError):
+            self.outbox.extend(
+                message_id, message.lease_token,
+                lease_seconds=10**308, now=10**308,
+            )
+
+        reclaimed = self.outbox.claim("next-worker", now=15)
+        self.assertEqual([item.id for item in reclaimed], [message_id])
+
     def test_invalid_arguments_are_rejected_before_touching_messages(self):
         with self.assertRaises(ValueError):
             self.outbox.enqueue("", b"payload", now=1)
