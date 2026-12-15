@@ -18,6 +18,14 @@ def _is_finite(value: float) -> bool:
         return False
 
 
+def _is_storable_time(value: float) -> bool:
+    # Python ints are bound to SQLite as 64-bit INTEGERs, so an int outside
+    # that range is unrepresentable even though it is mathematically finite.
+    if isinstance(value, int):
+        return -(_MAX_SQLITE_INTEGER + 1) <= value <= _MAX_SQLITE_INTEGER
+    return _is_finite(value)
+
+
 class LeaseLost(RuntimeError):
     pass
 
@@ -190,8 +198,8 @@ class SQLiteOutbox:
     @staticmethod
     def _current_time(now: float | None) -> float:
         current = time.time() if now is None else now
-        if isinstance(current, bool) or not _is_finite(current):
-            raise ValueError("now must be finite")
+        if isinstance(current, bool) or not _is_storable_time(current):
+            raise ValueError("now must be finite and storable")
         return current
 
     @staticmethod
@@ -199,9 +207,9 @@ class SQLiteOutbox:
         try:
             deadline = current + duration
         except OverflowError as error:
-            raise ValueError("scheduled time must be finite") from error
-        if not _is_finite(deadline):
-            raise ValueError("scheduled time must be finite")
+            raise ValueError("scheduled time must be finite and storable") from error
+        if not _is_storable_time(deadline):
+            raise ValueError("scheduled time must be finite and storable")
         return deadline
 
     def _owned_update(self, statement: str, parameters: tuple[object, ...]) -> None:

@@ -191,6 +191,35 @@ class OutboxLeaseTests(unittest.TestCase):
         reclaimed = self.outbox.claim("next-worker", now=15)
         self.assertEqual([item.id for item in reclaimed], [message_id])
 
+    def test_integer_times_outside_sqlite_range_raise_value_error(self):
+        # Finite Python ints beyond int64 cannot be bound to SQLite; they must
+        # surface as the documented ValueError, not a raw OverflowError.
+        with self.assertRaises(ValueError):
+            self.outbox.enqueue("job", b"payload", now=2**63)
+        with self.assertRaises(ValueError):
+            self.outbox.enqueue("job", b"payload", now=-(2**63) - 1)
+
+        message_id = self.outbox.enqueue("job", b"payload", now=10)
+        with self.assertRaises(ValueError):
+            self.outbox.claim("worker", now=10, lease_seconds=2**63)
+        message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
+
+        with self.assertRaises(ValueError):
+            self.outbox.retry(
+                message_id, message.lease_token,
+                delay_seconds=2**63, error="busy", now=11,
+            )
+        with self.assertRaises(ValueError):
+            self.outbox.extend(
+                message_id, message.lease_token,
+                lease_seconds=2**63, now=11,
+            )
+        with self.assertRaises(ValueError):
+            self.outbox.claim("next-worker", now=2**63)
+
+        reclaimed = self.outbox.claim("next-worker", now=15)
+        self.assertEqual([item.id for item in reclaimed], [message_id])
+
     def test_invalid_arguments_are_rejected_before_touching_messages(self):
         with self.assertRaises(ValueError):
             self.outbox.enqueue("", b"payload", now=1)
