@@ -12,6 +12,8 @@ _MAX_SQLITE_INTEGER = 2**63 - 1
 
 
 def _is_finite(value: float) -> bool:
+    if type(value) not in (int, float):
+        return False
     try:
         return math.isfinite(value)
     except OverflowError:
@@ -21,9 +23,9 @@ def _is_finite(value: float) -> bool:
 def _is_storable_time(value: float) -> bool:
     # Python ints are bound to SQLite as 64-bit INTEGERs, so an int outside
     # that range is unrepresentable even though it is mathematically finite.
-    if isinstance(value, int):
+    if type(value) is int:
         return -(_MAX_SQLITE_INTEGER + 1) <= value <= _MAX_SQLITE_INTEGER
-    return _is_finite(value)
+    return type(value) is float and _is_finite(value)
 
 
 class LeaseLost(RuntimeError):
@@ -112,7 +114,7 @@ class SQLiteOutbox:
         if (
             not worker_id or type(limit) is not int or not 1 <= limit <= _MAX_SQLITE_INTEGER
             or isinstance(lease_seconds, bool)
-            or lease_seconds <= 0 or not _is_finite(lease_seconds)
+            or not _is_finite(lease_seconds) or lease_seconds <= 0
         ):
             raise ValueError("worker_id, positive limit, and finite positive lease are required")
         current = self._current_time(now)
@@ -167,7 +169,7 @@ class SQLiteOutbox:
     ) -> None:
         if not isinstance(error, str):
             raise TypeError("error must be str")
-        if isinstance(delay_seconds, bool) or delay_seconds < 0 or not _is_finite(delay_seconds):
+        if isinstance(delay_seconds, bool) or not _is_finite(delay_seconds) or delay_seconds < 0:
             raise ValueError("delay_seconds must be finite and non-negative")
         current = self._current_time(now)
         available_at = self._deadline(current, delay_seconds)
@@ -185,7 +187,7 @@ class SQLiteOutbox:
         lease_seconds: float,
         now: float | None = None,
     ) -> None:
-        if isinstance(lease_seconds, bool) or lease_seconds <= 0 or not _is_finite(lease_seconds):
+        if isinstance(lease_seconds, bool) or not _is_finite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         current = self._current_time(now)
         lease_until = self._deadline(current, lease_seconds)

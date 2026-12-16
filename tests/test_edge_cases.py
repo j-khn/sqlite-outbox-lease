@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from fractions import Fraction
 import os
 import sqlite3
 import tempfile
@@ -219,6 +221,35 @@ class OutboxLeaseTests(unittest.TestCase):
 
         reclaimed = self.outbox.claim("next-worker", now=15)
         self.assertEqual([item.id for item in reclaimed], [message_id])
+
+    def test_unsupported_numeric_types_are_rejected_before_sqlite_binding(self):
+        unsupported = (Decimal("1.5"), Fraction(3, 2))
+        for value in unsupported:
+            with self.subTest(value=value, argument="now"):
+                with self.assertRaises(ValueError):
+                    self.outbox.enqueue("job", b"payload", now=value)
+
+        message_id = self.outbox.enqueue("job", b"payload", now=10)
+        for value in unsupported:
+            with self.subTest(value=value, argument="claim lease"):
+                with self.assertRaises(ValueError):
+                    self.outbox.claim("worker", now=10, lease_seconds=value)
+
+        message = self.outbox.claim("worker", now=10, lease_seconds=5)[0]
+        for value in unsupported:
+            with self.subTest(value=value, argument="retry delay"):
+                with self.assertRaises(ValueError):
+                    self.outbox.retry(
+                        message_id, message.lease_token,
+                        delay_seconds=value, error="busy", now=11,
+                    )
+            with self.subTest(value=value, argument="lease extension"):
+                with self.assertRaises(ValueError):
+                    self.outbox.extend(
+                        message_id, message.lease_token, lease_seconds=value, now=11,
+                    )
+
+        self.outbox.ack(message_id, message.lease_token, now=11)
 
     def test_invalid_arguments_are_rejected_before_touching_messages(self):
         with self.assertRaises(ValueError):
